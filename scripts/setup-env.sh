@@ -115,6 +115,18 @@ if is_unset "$(get_var client/.env VITE_FARO_ENVIRONMENT)"; then
   set_var client/.env VITE_FARO_ENVIRONMENT local
 fi
 
+LOCAL_API_URL="http://localhost:3000"
+current_api_url=$(get_var client/.env VITE_PRODUCTION_BACKEND_URL)
+if is_unset "$current_api_url"; then
+  set_var client/.env VITE_PRODUCTION_BACKEND_URL "$LOCAL_API_URL"
+elif [ "$current_api_url" != "$LOCAL_API_URL" ]; then
+  reply=$(ask "client/.env has VITE_PRODUCTION_BACKEND_URL=$current_api_url. Replace with $LOCAL_API_URL? [y/N] ")
+  case "$reply" in
+    y | Y | yes | YES) set_var client/.env VITE_PRODUCTION_BACKEND_URL "$LOCAL_API_URL" ;;
+    *) echo "Keeping VITE_PRODUCTION_BACKEND_URL=$current_api_url" ;;
+  esac
+fi
+
 if git check-ignore -q .env && git check-ignore -q client/.env; then
   echo ".env and client/.env are gitignored"
 else
