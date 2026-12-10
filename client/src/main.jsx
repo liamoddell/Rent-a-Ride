@@ -9,6 +9,12 @@ import {persistor, store } from './redux/store.js'
 import { PersistGate } from 'redux-persist/integration/react'
 import { version } from '../package.json'
 
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const apiOrigins = [
+  window.location.origin,
+  import.meta.env.VITE_PRODUCTION_BACKEND_URL?.match(/^https?:\/\/[^/]+/)?.[0],
+].filter(Boolean)
+
 if (import.meta.env.VITE_FARO_URL) {
   initializeFaro({
     url: import.meta.env.VITE_FARO_URL,
@@ -22,7 +28,7 @@ if (import.meta.env.VITE_FARO_URL) {
       ...getWebInstrumentations(),
       new TracingInstrumentation({
         instrumentationOptions: {
-          propagateTraceHeaderCorsUrls: [new RegExp(`^${window.location.origin.replace(/\./g, '\\.')}/api/`)],
+          propagateTraceHeaderCorsUrls: apiOrigins.map((origin) => new RegExp(`^${escapeRegExp(origin)}/api/`)),
         },
       }),
     ],
