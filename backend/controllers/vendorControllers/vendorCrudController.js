@@ -4,6 +4,8 @@ import vehicle from "../../models/vehicleModel.js";
 import { uploader } from "../../utils/cloudinaryConfig.js";
 import { base64Converter } from "../../utils/multer.js";
 import Vehicle from "../../models/vehicleModel.js";
+import { logger } from "../../utils/logger.js";
+import { withSpan } from "../../utils/telemetry.js";
 
 // vendor add vehicle
 export const vendorAddVehicle = async (req, res, next) => {
@@ -48,14 +50,19 @@ export const vendorAddVehicle = async (req, res, next) => {
         await Promise.all(
           encodedFiles.map(async (cur) => {
             try {
-              const result = await uploader.upload(cur.data, {
-                public_id: cur.filename,
-              });
+              const result = await withSpan(
+                "cloudinary.upload",
+                "cloudinary upload failed",
+                (span) => {
+                  span.setAttribute("app.vendor.id", addedBy);
+                  return uploader.upload(cur.data, {
+                    public_id: cur.filename,
+                  });
+                }
+              );
               uploadedImages.push(result.secure_url);
             } catch (error) {
-              console.log(error, {
-                message: "error while uploading to cloudinary",
-              });
+              logger.error({ err: error }, "error while uploading to cloudinary");
             }
           })
         );
@@ -97,7 +104,7 @@ export const vendorAddVehicle = async (req, res, next) => {
             return next(errorHandler(409, "product already exists"));
           }
 
-          console.log(error);
+          logger.error({ err: error }, "product not uploaded");
           next(errorHandler(500, "product not uploaded"));
         }
       } catch (error) {
@@ -105,7 +112,7 @@ export const vendorAddVehicle = async (req, res, next) => {
       }
     }
   } catch (error) {
-    console.log(error)
+    logger.error({ err: error }, "vehicle failed to add");
     next(errorHandler(400, "vehicle failed to add "));
   }
 };
@@ -194,7 +201,7 @@ export const vendorEditVehicles = async (req, res, next) => {
       }
     }
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "something went wrong");
     next(errorHandler(500, "something went wrong"));
   }
 };
@@ -214,7 +221,7 @@ export const vendorDeleteVehicles = async (req, res, next) => {
     }
     res.status(200).json({ message: "deleted successfully" });
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "error while vendorDeleteVehilces");
     next(errorHandler(500, "error while vendorDeleteVehilces"));
   }
 };
@@ -244,7 +251,7 @@ export const showVendorVehicles = async (req, res, next) => {
 
     res.status(200).json(vendorsVehicles);
   } catch (error) {
-    console.error(error);
+    logger.error({ err: error }, "Error in showVendorVehicles");
     next(errorHandler(500, "Error in showVendorVehicles"));
   }
 };
