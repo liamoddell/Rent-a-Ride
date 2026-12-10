@@ -26,6 +26,26 @@ Install node modules
 ```
 
     
+## Observability demo
+
+Needs Node.js 20.6+ and Docker. Telemetry goes straight to Grafana Cloud over OTLP (backend) and Faro (frontend).
+
+```bash
+npm install
+./scripts/setup-env.sh   # creates .env and client/.env; prompts for the OTLP endpoint, instance ID and token
+npm run demo             # starts MongoDB, seeds demo data, runs 5 booking flows, flushes telemetry
+npm run demo:down        # stops MongoDB
+```
+
+Razorpay and email calls are expected to fail without real keys; the bookings still succeed. To run the frontend, use `cd client && npm install && npm run dev`.
+
+Where to look in Grafana:
+
+- **Traces (Tempo):** `{ resource.service.name = "rent-a-ride-api" }` and `{ span.app.booking.id != nil }`
+- **Logs (Loki):** `{service_name="rent-a-ride-api"}`, then follow `trace_id` to the trace
+- **Metrics:** `app_bookings_total`, `app_payment_orders_total`, `app_booking_value`
+- **Frontend:** Frontend Observability (`/a/grafana-kowalski-app`, app ID 3399) for `rent-a-ride-web` sessions linked to backend traces
+
 ## Tech Stack
 
 **Client:** React, Javascript, Redux Toolkit, Material Ui, TailwindCSS, React Toast 

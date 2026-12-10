@@ -67,9 +67,13 @@ App.use((err, req, res, next) => {
     message: scrubEmails(message),
     stack: scrubEmails(err.stack),
   });
-  span?.setStatus({ code: SpanStatusCode.ERROR, message: "request failed" });
-  span?.setAttribute("error.type", errorType(err));
-  logger.error({ err, statusCode }, "request failed");
+  if (statusCode >= 500) {
+    span?.setStatus({ code: SpanStatusCode.ERROR, message: "request failed" });
+    span?.setAttribute("error.type", errorType(err));
+    logger.error({ err, statusCode }, "request failed");
+  } else {
+    logger.warn({ err, statusCode }, "request failed");
+  }
   return res.status(statusCode).json({
     succes: false,
     message,
