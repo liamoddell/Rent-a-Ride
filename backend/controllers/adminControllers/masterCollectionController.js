@@ -2,6 +2,7 @@ import mongoose, { disconnect } from "mongoose";
 import MasterData from '../../models/masterDataModel.js'
 import { v4 as uuidv4 } from 'uuid';
 import { errorHandler } from "../../utils/error.js";
+import { logger } from "../../utils/logger.js";
 
 const dummyData = [
 
@@ -84,9 +85,9 @@ const dummyData = [
     try {
         // Insert the dummy data into the collection
         await MasterData.insertMany(dummyData);
-        console.log('Dummy data inserted successfully.');
+        logger.info('Dummy data inserted successfully.');
     } catch (error) {
-        console.error('Error inserting dummy data:', error);
+        logger.error({ err: error }, 'Error inserting dummy data');
     }
     finally{
         mongoose.disconnect();

@@ -5,6 +5,14 @@ import Razorpay from "razorpay";
 import { availableAtDate } from "../../services/checkAvailableVehicle.js";
 import Vehicle from "../../models/vehicleModel.js";
 import nodemailer from "nodemailer";
+import { logger } from "../../utils/logger.js";
+import { trace } from "@opentelemetry/api";
+import {
+  bookingValueHistogram,
+  bookingsCounter,
+  paymentOrdersCounter,
+  withSpan,
+} from "../../utils/telemetry.js";
 
 export const BookCar = async (req, res, next) => {
   try {
@@ -39,17 +47,40 @@ export const BookCar = async (req, res, next) => {
       status: "booked",
     });
     if (!book) {
-      console.log("not booked");
+      logger.warn("not booked");
       return;
     }
 
+    const activeSpan = trace.getActiveSpan();
+    activeSpan?.setAttributes({
+      "app.vehicle.id": book.vehicleId?.toString(),
+      "enduser.id": book.userId?.toString(),
+      "app.booking.amount": book.totalPrice,
+      "app.booking.currency": "INR",
+      "app.razorpay.order.id": book.razorpayOrderId,
+    });
+
     const booked = await book.save();
+    const bookedVehicle = await Vehicle.findById(booked.vehicleId)
+      .select("addedBy car_type")
+      .lean()
+      .catch(() => null);
+    activeSpan?.setAttributes({
+      "app.booking.id": booked._id.toString(),
+      "app.vendor.id": bookedVehicle?.addedBy,
+    });
+    const vehicleType = bookedVehicle?.car_type ?? "unknown";
+    bookingsCounter.add(1, { status: booked.status, "vehicle.type": vehicleType });
+    if (typeof booked.totalPrice === "number") {
+      bookingValueHistogram.record(booked.totalPrice, { "vehicle.type": vehicleType });
+    }
     res.status(200).json({
       message: "car booked successfully",
       booked,
     });
   } catch (error) {
-    console.log(error);
+    bookingsCounter.add(1, { status: "failed", "vehicle.type": "unknown" });
+    logger.error({ err: error }, "error while booking car");
     next(errorHandler(500, "error while booking car"));
   }
 };
@@ -60,14 +91,14 @@ export const razorpayOrder = async (req, res, next) => {
     const { totalPrice, dropoff_location, pickup_district, pickup_location } =
       req.body;
 
-    console.log(totalPrice)
+    logger.debug({ totalPrice }, "razorpay order requested")
     if (
       !totalPrice ||
       !dropoff_location ||
       !pickup_district ||
       !pickup_location
     ) {
-
+      paymentOrdersCounter.add(1, { outcome: "rejected" });
       return next(errorHandler(400, "Missing Required Feilds Process Cancelled")) ;
     }
     const instance = new Razorpay({
@@ -80,12 +111,27 @@ export const razorpayOrder = async (req, res, next) => {
       currency: "INR",
     };
 
-    const order = await instance.orders.create(options);
+    const activeSpan = trace.getActiveSpan();
+    activeSpan?.setAttributes({
+      "enduser.id": req.user?.toString(),
+      "app.vehicle.id": req.body.vehicle_id?.toString(),
+      "app.booking.amount": Number(totalPrice),
+      "app.booking.currency": options.currency,
+    });
 
+    const order = await withSpan(
+      "razorpay.orders.create",
+      "razorpay order creation failed",
+      () => instance.orders.create(options)
+    );
+    activeSpan?.setAttribute("app.razorpay.order.id", order?.id);
+
+    paymentOrdersCounter.add(1, { outcome: order ? "created" : "failed" });
     if (!order) return res.status(500).send("Some error occured");
     res.status(200).json(order);
   } catch (error) {
-    console.log(error);
+    paymentOrdersCounter.add(1, { outcome: "failed" });
+    logger.error({ err: error }, "error occured in razorpayorder");
     next(errorHandler(500, "error occured in razorpayorder"));
   }
 };
@@ -136,8 +182,8 @@ export const getVehiclesWithoutBooking = async (req, res, next) => {
 
     // If there is no next middleware after this one, send the response
     if (!req.route || !req.route.stack || req.route.stack.length === 1) {
-      console.log("hello");
-      console.log({ success: "true", data: availableVehicles });
+      logger.debug("hello");
+      logger.debug({ count: availableVehicles.length }, "available vehicles found");
       return res.status(200).json({
         success: true,
         data: availableVehicles,
@@ -148,7 +194,7 @@ export const getVehiclesWithoutBooking = async (req, res, next) => {
     res.locals.actionResult = [availableVehicles, model];
     next();
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "An error occurred while fetching available vehicles.");
     return next(
       errorHandler(500, "An error occurred while fetching available vehicles.")
     );
@@ -201,7 +247,7 @@ export const showOneofkind = async (req, res, next) => {
 
     res.status(200).json(singleVehicleofModel);
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "error in showOneofkind");
     next(errorHandler(500, "error in showOneofkind"));
   }
 };
@@ -269,7 +315,7 @@ export const filterVehicles = async (req, res, next) => {
       },
     });
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "internal server error in fiilterVehicles");
     next(errorHandler(500, "internal server error in fiilterVehicles"));
   }
 };
@@ -310,7 +356,7 @@ export const findBookingsOfUser = async (req, res, next) => {
 
     res.status(200).json(bookings);
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "internal error in findBookingOfUser");
     next(errorHandler(500, "internal error in findBookingOfUser"));
   }
 };
@@ -319,7 +365,7 @@ export const findBookingsOfUser = async (req, res, next) => {
 export const latestbookings = async (req, res, next) => {
   try {
     const { user_id } = req.body;
-    console.log(user_id);
+    logger.debug({ userId: user_id }, "latestbookings requested");
     const convertedUserId = new mongoose.Types.ObjectId(user_id);
 
     const bookings = await Booking.aggregate([
@@ -369,7 +415,7 @@ export const latestbookings = async (req, res, next) => {
 
     res.status(200).json(bookings);
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "internal server error in latestbookings");
     next(errorHandler(500, "internal server error in latestbookings"));
   }
 };
@@ -377,10 +423,9 @@ export const latestbookings = async (req, res, next) => {
 //send booking details to user email
 export const sendBookingDetailsEamil = (req, res, next) => {
   try {
-    console.log("hello");
+    logger.debug("hello");
     const { toEmail, data } = req.body;
-    console.log("hi");
-    console.log(req.body);
+    logger.debug("hi");
 
     var transporter = nodemailer.createTransport({
       service: "gmail",
@@ -439,16 +484,27 @@ export const sendBookingDetailsEamil = (req, res, next) => {
       html: generateEmailHtml(data[0].bookingDetails, data[0].vehicleDetails),
     };
 
-    transporter.sendMail(mailOptions, function (error, info) {
-      if (error) {
-        console.log(error);
-      } else {
-        console.log("Email sent: " + info.response);
+    withSpan("booking.email.send", "booking email send failed", (span) => {
+      span.setAttributes({
+        "app.booking.id": data[0].bookingDetails?._id?.toString(),
+        "app.vehicle.id": data[0].vehicleDetails?._id?.toString(),
+      });
+      return new Promise((resolve, reject) => {
+        transporter.sendMail(mailOptions, (error, info) =>
+          error ? reject(error) : resolve(info)
+        );
+      });
+    }).then(
+      (info) => {
+        logger.info({ response: info.response }, "Email sent");
         res.status(200).json("Email sent successfully");
+      },
+      (error) => {
+        logger.error({ err: error }, "error sending booking email");
       }
-    });
+    );
   } catch (error) {
-    console.log(error);
+    logger.error({ err: error }, "internal server error in sendBookingDetailsEmail");
     next(errorHandler(500, "internal server error in sendBookingDetailsEmail"));
   }
 };

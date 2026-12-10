@@ -8,6 +8,9 @@ import vendorRoute from './routes/venderRoute.js'
 import cors from 'cors'
 import cookieParser from "cookie-parser";
 import { cloudinaryConfig } from "./utils/cloudinaryConfig.js";
+import { logger, scrubEmails } from "./utils/logger.js";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { errorType } from "./utils/telemetry.js";
 
 
 const App = express();
@@ -22,13 +25,13 @@ const port = 3000;
 
 mongoose
   .connect(process.env.mongo_uri)
-  .then(console.log("connected"))
-  .catch((error) => console.error(error));
+  .then(() => logger.info("connected"))
+  .catch((error) => logger.error({ err: error }, "mongodb connection failed"));
 
   
 
 App.listen(port, () => {
-  console.log("server listening !");
+  logger.info("server listening !");
 });
 
 const allowedOrigins = ['https://rent-a-ride-two.vercel.app', 'http://localhost:5173']; // Add allowed origins here
@@ -37,6 +40,7 @@ App.use(
   cors({
     origin: allowedOrigins,
     methods:['GET', 'PUT', 'POST' ,'PATCH','DELETE'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'traceparent', 'tracestate'],
     credentials: true, // Enables the Access-Control-Allow-Credentials header
   })
 );
@@ -57,6 +61,15 @@ App.use("/api/vendor",vendorRoute)
 App.use((err, req, res, next) => {
   const statusCode = err.statusCode || 500;
   const message = err.message || "internal server error";
+  const span = trace.getActiveSpan();
+  span?.recordException({
+    name: errorType(err),
+    message: scrubEmails(message),
+    stack: scrubEmails(err.stack),
+  });
+  span?.setStatus({ code: SpanStatusCode.ERROR, message: "request failed" });
+  span?.setAttribute("error.type", errorType(err));
+  logger.error({ err, statusCode }, "request failed");
   return res.status(statusCode).json({
     succes: false,
     message,

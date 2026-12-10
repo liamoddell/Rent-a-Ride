@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { errorHandler } from "./error.js";
 import User from "../models/userModel.js";
 import { refreshToken } from "../controllers/authController.js";
+import { logger } from "./logger.js";
 
 export const verifyToken = async (req, res, next) => {
   // const accessToken = req.cookies.access_token;
@@ -48,7 +49,7 @@ export const verifyToken = async (req, res, next) => {
       req.user = decoded.id; //setting req.user so that next middleware in this cycle can acess it
       next();
     } catch (error) {
-      console.log(error);
+      logger.error({ err: error }, "error verifying token");
       next(error);
     }
   } else {

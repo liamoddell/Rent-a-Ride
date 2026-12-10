@@ -2,6 +2,7 @@ import User from "../models/userModel.js";
 import bcryptjs from "bcryptjs";
 import { errorHandler } from "../utils/error.js";
 import Jwt from "jsonwebtoken";
+import { logger } from "../utils/logger.js";
 
 const expireDate = new Date(Date.now() + 3600000);
 
@@ -36,8 +37,7 @@ export const refreshToken = async (req, res, next) => {
   const refreshToken = req.headers.authorization.split(" ")[1].split(",")[0];
   const accessToken = req.headers.authorization.split(" ")[1].split(",")[1];
 
-  console.log(refreshToken);
-  console.log(accessToken);
+  logger.debug("refresh token request received");
 
   if (!refreshToken) {
     // res.clearCookie("access_token", "refresh_token");
@@ -151,7 +151,7 @@ export const signIn = async (req, res, next) => {
     next();
   } catch (error) {
     next(error);
-    console.log(error);
+    logger.error({ err: error }, "error refreshing token");
   }
 };
 
