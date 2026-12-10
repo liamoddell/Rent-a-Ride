@@ -4,9 +4,14 @@
   "description": "",
   "main": "server.js",
   "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
   "scripts": {
     "dev": "nodemon --exec \"node --import ./backend/instrumentation.mjs\" backend/server.js",
-    "start": "node --import ./backend/instrumentation.mjs backend/server.js"
+    "start": "node --import ./backend/instrumentation.mjs backend/server.js",
+    "demo": "node scripts/demo.mjs",
+    "demo:down": "docker compose down"
   },
   "keywords": [],
   "author": "",

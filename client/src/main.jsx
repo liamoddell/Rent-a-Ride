@@ -16,7 +16,7 @@ if (import.meta.env.VITE_FARO_URL) {
       name: 'rent-a-ride-web',
       namespace: 'rent-a-ride',
       version,
-      environment: 'local',
+      environment: import.meta.env.VITE_FARO_ENVIRONMENT || 'local',
     },
     instrumentations: [
       ...getWebInstrumentations(),
